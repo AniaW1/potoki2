@@ -1,5 +1,6 @@
 nextflow.enable.types = true
 
+
 process blastn {
     container "${projectDir}/images/powb-blast.sif"
     
@@ -29,14 +30,14 @@ process filtres {
         record( asmid: String, blout: Path )
     
     output:
-        record( asmid: asmid, flout: file("filtered_${asmid}.tsv") )
+        file("filter_${asmid}.tsv")
     
     script:
         """filter.py                       \
            --qcovs   ${qcovs}              \
            --cols   "${cols}"              \
            --input   $blout                \
-           --output  filtered_${asmid}.tsv
+           --output  filter_${asmid}.tsv
         """
 }
 
@@ -140,10 +141,15 @@ workflow {
         blout_ch = blastn(col_ch, in_ch).filter { rec -> rec.blout.size() > 0 }
         fout_ch  = filtres(col_ch, cov_ch, blout_ch)
         
+        fout_map_ch = fout_ch.map { path ->
+            def asmid = (path.name =~ /filter_(.+)\.tsv/)[0][1]
+            record( asmid: asmid, flout: path )
+        }
+        
         al_db_ch = channel.value(file("${projectDir}/input/alleles.fna"))
         bg_db_ch = channel.value(file("${projectDir}/input/bigsdb.tsv"))
         
-        mlst_ch = mlst(fout_ch, al_db_ch, bg_db_ch )
+        mlst_ch = mlst(fout_map_ch, al_db_ch, bg_db_ch )
         
         merge_ch = mergeres( mlst_ch.collect().map{ it -> it.toList() } )
         
